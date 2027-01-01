@@ -164,6 +164,17 @@ details .prayer{font-size:16px;padding-bottom:12px}
 .myknots b{color:var(--gold);font-size:12px}
 .readmode{font-size:12px;color:var(--mute);text-align:center;margin-top:24px}
 .donebanner{text-align:center;padding:30px 10px}
+.donedate{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);margin:8px 0 2px;flex-wrap:wrap}
+.donedate b{color:var(--blue);font-weight:700}
+.donedate button{margin-left:auto;font-size:12.5px;color:var(--blue);padding:7px 11px;border-radius:9px;background:#eef1f8}
+.donebanner .donedate{justify-content:center;margin-top:14px}
+.donebanner .donedate button{margin-left:0}
+.midnight{margin-top:14px;padding:14px;border-radius:14px;background:#fbf3dc;border:1px solid var(--gold2);font-size:13.5px;line-height:1.7;color:var(--ink)}
+.midnight .btn{margin-top:10px;font-size:14px;padding:11px 14px}
+.dlist{display:flex;flex-direction:column;gap:8px;margin:12px 0 4px}
+.dopt{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);font-size:15px;text-align:left}
+.dopt.on{border-color:var(--gold);background:#fbf3dc}
+.dopt em{font-style:normal;font-size:12px;color:var(--gold);font-weight:700}
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(20,25,45,.45);z-index:80;display:none;align-items:flex-end;justify-content:center}
 .modal.on{display:flex}
@@ -376,6 +387,7 @@ const FINAL = [
 
 /* =================== 상태 =================== */
 const KEY = "knotNovena.v2";
+const VER = "2027.01.02 · 마친 날 고르기";
 /* 안드로이드 앱 업데이트: 예전 앱(내장 버전)에 있던 기록을 한 번만 옮겨오기 */
 try{ if(window.KnotApp && !localStorage.getItem(KEY)){ const d=window.KnotApp.getLegacy(); if(d) localStorage.setItem(KEY,d); } }catch(e){}
 const pad=n=>String(n).padStart(2,"0");
@@ -441,6 +453,63 @@ function statusOf(s){
 }
 const carriedToday=()=>{ const y=addDays(TODAY,-1); return y>=S.anchor && kFor(y)===kToday(); };
 
+/* ---- 마친 날 직접 고르기 ----
+   밤 12시를 넘겨 마치면 다음 날짜로 기록되므로, 마친 날을 직접 바꿀 수 있게 합니다.
+   고를 수 있는 날: 앞 기도를 마친 다음 날 ~ 오늘(뒤 기도를 이미 마쳤다면 그 전날까지). */
+const YESTERDAY=addDays(TODAY,-1);
+const maxD=(a,b)=>a>b?a:b;
+function doneOptions(k){
+  const cur=S.doneOn[k]; if(!cur || k<S.anchorK) return null;
+  const a0=S.anchorWas&&S.anchorWas>S.anchor?S.anchorWas:S.anchor;   // 처음 시작한 날
+  let lo = k===S.anchorK ? addDays(a0,-1)
+         : maxD(S.doneOn[k-1]?addDays(S.doneOn[k-1],1):S.anchor, addDays(S.anchor,k-S.anchorK));
+  let hi = S.doneOn[k+1] ? addDays(S.doneOn[k+1],-1) : TODAY;
+  if(hi>TODAY) hi=TODAY;
+  const out=[];
+  for(let d=hi; d>=lo && out.length<14; d=addDays(d,-1)) out.unshift(d);
+  if(!out.includes(cur)){ out.push(cur); out.sort(); }
+  return out;
+}
+function setDoneDate(k,d){
+  if(!S.doneOn[k]) return;
+  if(k===S.anchorK){                       // 첫 기도를 시작한 날보다 앞으로 옮기면 시작일도 함께 옮김
+    const a0=S.anchorWas||S.anchor;
+    if(d<a0){ S.anchorWas=a0; S.anchor=d; }
+    else { S.anchor=a0; delete S.anchorWas; }
+  }
+  S.doneOn[k]=d; save(); KMAP=null;
+}
+const dayTag=d=>d===TODAY?" · 오늘":d===YESTERDAY?" · 어제":"";
+function doneDateHTML(k){
+  const o=doneOptions(k); if(!o) return "";
+  return `<div class="donedate">마친 날 <b>${fmt(S.doneOn[k],true)}</b>${o.length>1?`<button data-ddopen="${k}">마친 날 바꾸기</button>`:""}</div>`;
+}
+/* 자정을 막 넘겨 마쳤을 때: 어제 날짜로 기록할지 바로 물어보기 */
+function midnightHTML(k){
+  const o=doneOptions(k);
+  if(!o || S.doneOn[k]!==TODAY || new Date().getHours()>=5 || !o.includes(YESTERDAY)) return "";
+  return `<div class="midnight">밤 12시가 지나서 오늘(${fmt(TODAY)}) 날짜로 기록됐어요.<br>어제 기도로 남기고 싶다면 아래를 눌러 주세요.
+    <br><button class="btn gold w" data-ddset="${k}|${YESTERDAY}">어제(${fmt(YESTERDAY)}) 마친 것으로 기록</button></div>`;
+}
+function openDoneDate(k){
+  const o=doneOptions(k); if(!o) return;
+  const cur=S.doneOn[k], day=dayOfK(k);
+  $("#sheet").innerHTML=`<h3>마친 날 고르기</h3>
+   <p class="note" style="text-align:left;line-height:1.7;margin:2px 0 0">제${day}일 기도(누적 ${k}일차)를 마친 날짜를 골라 주세요.<br>밤 12시를 넘겨 마쳤다면 전날로 바꿀 수 있어요. 고른 날의 다음 날부터 다음 기도가 이어져요.</p>
+   <div class="dlist">${o.map(d=>`<button class="dopt ${d===cur?"on":""}" data-ddset="${k}|${d}"><span>${fmt(d,true)}${dayTag(d)}</span><em>${d===cur?"지금 기록":""}</em></button>`).join("")}</div>
+   <button class="btn ghost w" id="ddClose" style="margin-top:10px">닫기</button>`;
+  $("#ddClose").onclick=()=>$("#modal").classList.remove("on");
+  $("#modal").classList.add("on");
+}
+function applyDoneDate(k,d){
+  const o=doneOptions(k); if(!o || !o.includes(d)) return;
+  const changed=S.doneOn[k]!==d;
+  setDoneDate(k,d);
+  $("#modal").classList.remove("on");
+  if(changed){ selDate=d; calMonth=d.slice(0,7); toast(`제${dayOfK(k)}일 기도를 ${fmt(d)}에 마친 것으로 기록했어요`); }
+  if($("#reader").classList.contains("on")) drawReader(); else rerender();
+}
+
 /* =================== 공통 =================== */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -491,6 +560,7 @@ function dayCardHTML(s){
     <h3>${fmt(s,true)}${s===TODAY?' · 오늘':''}</h3>
     <div class="meta">누적 <b>${k}일차</b> · ${round}번째 9일기도의 <b>제${day}일</b> · <b>${mystOf(day).name}</b></div>
     ${note}
+    ${s<=TODAY?doneDateHTML(k)+midnightHTML(k):""}
     <div class="prog"><i style="width:${dc/9*100}%"></i></div>
     <div class="note" style="text-align:right;margin:0 0 4px">${dc} / 9</div>
     ${checklistHTML(s)}
@@ -526,6 +596,8 @@ function renderCal(){
 /* 위임 클릭 */
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-tog]"); if(t && !t.disabled){ const [k,i]=t.dataset.tog.split("|").map(Number); setStep(k,i); if(doneCnt(k)===9) toast(`제${dayOfK(k)}일 기도를 모두 마쳤어요 ✿`); rerender(); return; }
+  const dq=e.target.closest("[data-ddopen]"); if(dq){ openDoneDate(+dq.dataset.ddopen); return; }
+  const ds=e.target.closest("[data-ddset]"); if(ds){ const [k,d]=ds.dataset.ddset.split("|"); applyDoneDate(+k,d); return; }
   const o=e.target.closest("[data-open]"); if(o){ const [d,i,k]=o.dataset.open.split("|"); openReader(+d,+i,k?+k:null); }
 });
 
@@ -658,7 +730,7 @@ function drawReader(){
     body.innerHTML=`<div class="donebanner"><img class="doneimg" src="img/mary-done.jpg" alt="매듭을 푸시는 성모님">
       <div class="pg-title" style="margin-top:20px">제${day}일 기도를 마쳤습니다</div>
       <div class="prayer center" style="font-size:16px"><p>${greet(who())}</p></div>
-      ${ctx?`<p class="note">${doneCnt(ctx)}/9 체크됨${doneCnt(ctx)===9?" · 내일은 제"+dayOfK(ctx+1)+"일 기도예요":""}</p>`:""}</div>`;
+      ${ctx?`<p class="note">${doneCnt(ctx)}/9 체크됨${doneCnt(ctx)===9?(S.doneOn[ctx]&&S.doneOn[ctx]<TODAY?" · 오늘은 제":" · 내일은 제")+dayOfK(ctx+1)+"일 기도예요":""}</p>${doneDateHTML(ctx)}${midnightHTML(ctx)}`:""}</div>`;
     $("#rPrev").style.visibility="visible"; $("#rNext").textContent="닫기"; body.scrollTop=0; return;
   }
   body.innerHTML=pageHTML(day,pg)+(ctx?"":`<p class="readmode">읽기 모드예요. 오늘 기도로 들어오면 자동으로 체크돼요.</p>`);
@@ -737,7 +809,8 @@ function openSettings(first){
     <div style="display:flex;gap:12px;align-items:center"><div class="thumb">${maryHTML()}</div>
     <div style="display:flex;flex-direction:column;gap:8px"><label class="btn ghost" style="font-size:13.5px;padding:9px 12px">다른 사진 고르기<input type="file" id="sImg" accept="image/*" hidden></label>
     ${S.img?'<button class="btn ghost" id="sImgDel" style="font-size:13.5px;padding:9px 12px">원래 성화로</button>':""}</div></div></div>
-   <div style="display:flex;gap:8px;margin-top:18px"><button class="btn ghost" id="sClose" style="flex:.5">닫기</button><button class="btn pri" id="sSave" style="flex:1">저장</button></div>`;
+   <div style="display:flex;gap:8px;margin-top:18px"><button class="btn ghost" id="sClose" style="flex:.5">닫기</button><button class="btn pri" id="sSave" style="flex:1">저장</button></div>
+   <p class="note" style="margin:14px 0 0">버전 ${VER}</p>`;
   const upd=()=>{const n=parseInt($("#sK").value,10); $("#sPrev").textContent= n>=1?`→ 오늘은 제${dayOfK(n)}일 ${mystOf(dayOfK(n)).name}`:"→ 1 이상의 숫자를 적어 주세요";};
   $("#sK").oninput=upd; upd();
   const gp=()=>{ const n=[$("#sUname").value,$("#sBname").value].map(x=>x.trim()).filter(Boolean).join(" "); $("#sGreet").innerHTML=greet(n); };
@@ -746,7 +819,7 @@ function openSettings(first){
   if(S.img) $("#sImgDel").onclick=()=>{S.img=null;save();$("#setBtn").click();};
   $("#sClose").onclick=()=>$("#modal").classList.remove("on");
   $("#sSave").onclick=()=>{ S.uname=$("#sUname").value.trim(); S.bname=$("#sBname").value.trim(); $("#splashText") && ($("#splashText").innerHTML=greet(who())); const n=parseInt($("#sK").value,10);
-    if(n>=1 && n!==kToday()){ const cur=kToday(), old=progOf(cur); S.anchor=TODAY; S.anchorK=n; if(!S.prog[n] && old.some(Boolean)) S.prog[n]=old; }
+    if(n>=1 && n!==kToday()){ const cur=kToday(), old=progOf(cur); S.anchor=TODAY; S.anchorK=n; delete S.anchorWas; if(!S.prog[n] && old.some(Boolean)) S.prog[n]=old; }
     save(); $("#modal").classList.remove("on"); rerender(); toast("저장했어요"); };
   $("#modal").classList.add("on");
 }
