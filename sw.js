@@ -6,8 +6,10 @@ self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Pr
 // 최신 내용을 먼저 받아오고, 인터넷이 없으면 저장된 것으로 열기
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
+  // 앱 화면(index.html)은 휴대폰에 남은 옛 사본(10분 보관)을 쓰지 않고 매번 새 버전인지 확인
+  const isPage = e.request.mode === "navigate" && e.request.url.startsWith(self.location.origin);
   e.respondWith(
-    fetch(e.request).then(r => {
+    (isPage ? fetch(e.request.url, {cache: "no-cache"}) : fetch(e.request)).then(r => {
       if (r.ok && (e.request.url.startsWith(self.location.origin) || e.request.url.includes("fonts.g"))) {
         const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));
       }
